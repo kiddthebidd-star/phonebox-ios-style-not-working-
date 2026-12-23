@@ -2,7 +2,7 @@ name: ios
 
 on:
   push:
-    branches: [main]
+    branches: [main, "feature/**"]
     paths:
       - "ios/**"
       - "android/app/src/main/assets/www/**"
@@ -19,9 +19,9 @@ permissions:
 
 jobs:
   simulator:
-    name: iOS Simulator build
+    name: iOS Simulator and device IPA builds
     runs-on: macos-15
-    timeout-minutes: 40
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -47,15 +47,15 @@ jobs:
             -configuration Debug \
             -sdk iphonesimulator \
             -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath build \
+            -derivedDataPath build-simulator \
             CODE_SIGNING_ALLOWED=NO \
             build
 
-      - name: Check the bundle (panel assets and shim copied in)
+      - name: Check the Simulator bundle
         working-directory: ios/PhoneBox
         run: |
           set -eu
-          app="build/Build/Products/Debug-iphonesimulator/PhoneBox.app"
+          app="build-simulator/Build/Products/Debug-iphonesimulator/PhoneBox.app"
           test -f "$app/Info.plist"
           test -f "$app/PanelShim.js"
           test -f "$app/www/index.html"
@@ -63,7 +63,38 @@ jobs:
           test -f "$app/www/widgets/basic.js"
           test -f "$app/www/style.css"
 
+      - name: Build the iPhone device app (unsigned)
+        working-directory: ios/PhoneBox
+        run: |
+          xcodebuild \
+            -project PhoneBox.xcodeproj \
+            -scheme PhoneBox \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build-device \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: Package unsigned iPhone IPA
+        working-directory: ios/PhoneBox
+        run: |
+          set -eu
+          app="build-device/Build/Products/Release-iphoneos/PhoneBox.app"
+          test -f "$app/Info.plist"
+          test -f "$app/PanelShim.js"
+          test -f "$app/www/index.html"
+          mkdir -p ipa/Payload
+          cp -R "$app" ipa/Payload/PhoneBox.app
+          /usr/bin/ditto -c -k --sequesterRsrc --keepParent ipa/Payload PhoneBox-unsigned.ipa
+          test -s PhoneBox-unsigned.ipa
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: phonebox-ios-simulator
-          path: ios/PhoneBox/build/Build/Products/Debug-iphonesimulator/PhoneBox.app
+          path: ios/PhoneBox/build-simulator/Build/Products/Debug-iphonesimulator/PhoneBox.app
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: phonebox-ios-unsigned-ipa
+          path: ios/PhoneBox/PhoneBox-unsigned.ipa
